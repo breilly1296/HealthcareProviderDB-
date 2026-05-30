@@ -3,6 +3,13 @@
 # Setup Cloud Scheduler Jobs for VerifyMyProvider
 # =============================================================================
 #
+# ⚠️  DEPRECATED — do not use for new setups. (OPS-2)
+# The canonical scheduler script is:  infra/scheduler/cloud-scheduler-jobs.sh
+# This script defines a "recalculate-confidence-scores" job whose NAME differs
+# from the canonical "recalculate-confidence" job, so running both creates two
+# decay jobs on conflicting schedules. Use the canonical script instead; this
+# one is retained only for its health-check/dry-run reference snippets.
+#
 # PURPOSE:
 #   Creates (or updates) Google Cloud Scheduler HTTP jobs that call the
 #   backend admin cleanup endpoints on a recurring schedule:

@@ -293,6 +293,9 @@ export interface ProviderDisplay {
   nppesLastSynced?: string | null;
   // Optional fields for search results with plan data
   confidenceScore?: number | null;
+  // Count of genuine patient verifications across the provider's plans. Used to
+  // reserve the "verified" badge for data a real person confirmed. (CONS-1)
+  verificationCount?: number;
   planAcceptances?: PlanAcceptancePreview[];
   locationCount?: number;
   // F-16 / Near-Me: populated only by /providers/nearby results. Absent

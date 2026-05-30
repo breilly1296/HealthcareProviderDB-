@@ -235,7 +235,12 @@ async function upsertAcceptance(
       acceptanceStatus: 'ACCEPTED',
       confidenceScore: HOSPITAL_SCRAPE_CONFIDENCE,
       lastVerified: new Date(),
-      verificationCount: 1,
+      // A hospital-website scrape is NOT a patient verification. Seeding
+      // verificationCount:1 faked one — it let just two real patient reports
+      // cross the 3-verification consensus bar and gave the row crowd credit it
+      // never earned. verificationCount is reserved for genuine VerificationLog-
+      // backed patient submissions; source trust comes from data_source. (INS-3)
+      verificationCount: 0,
     },
   });
 

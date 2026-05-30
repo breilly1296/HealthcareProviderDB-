@@ -134,43 +134,45 @@ async function main() {
   console.log('===================================\n');
 
   try {
-    // Build a massive CASE statement for the UPDATE
-    // Process by prefix rules in order of specificity (longer prefixes first)
+    // Single longest-prefix-wins CASE assignment.
+    //
+    // The previous per-rule UPDATE loop had a correctness bug: a shorter prefix
+    // could overwrite a row already set by a longer, more specific prefix. e.g.
+    // taxonomy 207RC0000X was correctly set to CARDIOLOGY by the '207RC' rule,
+    // then clobbered back to INTERNAL_MEDICINE by the '207R' rule — because the
+    // guard only skipped rows already equal to the SAME category, never rows set
+    // to a *different* (more specific) one. (ING-3)
+    //
+    // Ordering the WHEN clauses longest-prefix-first and letting CASE return its
+    // first match guarantees the most specific prefix wins, in a single pass. It
+    // is also idempotent: specialty_category is recomputed from
+    // primary_taxonomy_code on every run, so re-running can never mislabel an
+    // already-categorized row. Rows whose taxonomy matches no prefix (or is NULL)
+    // fall through to 'OTHER'.
     const sortedRules = [...PREFIX_RULES].sort((a, b) => b.prefix.length - a.prefix.length);
 
-    console.log('Processing specialty categories by prefix...\n');
+    console.log('Assigning specialty categories (longest-prefix-wins)...\n');
 
-    let totalUpdated = 0;
-
-    for (const rule of sortedRules) {
-      const { prefix, category } = rule;
-
-      const result = await pool.query(`
-        UPDATE providers
-        SET specialty_category = $1
-        WHERE primary_taxonomy_code LIKE $2
-        AND (specialty_category IS NULL OR specialty_category != $1)
-      `, [category, `${prefix}%`]);
-
-      if (result.rowCount > 0) {
-        totalUpdated += result.rowCount;
-        console.log(`  ${prefix}* -> ${category}: ${result.rowCount.toLocaleString()} records`);
-      }
+    const whenClauses = [];
+    const params = [];
+    let paramIdx = 1;
+    for (const { prefix, category } of sortedRules) {
+      whenClauses.push(`WHEN primary_taxonomy_code LIKE $${paramIdx} THEN $${paramIdx + 1}`);
+      params.push(`${prefix}%`, category);
+      paramIdx += 2;
     }
 
-    // Set remaining to OTHER
-    const otherResult = await pool.query(`
-      UPDATE providers
-      SET specialty_category = 'OTHER'
-      WHERE specialty_category IS NULL
-    `);
+    const result = await pool.query(
+      `UPDATE providers
+       SET specialty_category = CASE
+         ${whenClauses.join('\n         ')}
+         ELSE 'OTHER'
+       END`,
+      params,
+    );
+    const totalUpdated = result.rowCount;
 
-    if (otherResult.rowCount > 0) {
-      totalUpdated += otherResult.rowCount;
-      console.log(`  (remaining) -> OTHER: ${otherResult.rowCount.toLocaleString()} records`);
-    }
-
-    console.log(`\n✓ Backfill complete! Total updated: ${totalUpdated.toLocaleString()}\n`);
+    console.log(`\n✓ Backfill complete! Rows assigned: ${totalUpdated.toLocaleString()}\n`);
 
     // Show summary
     const summaryResult = await pool.query(`

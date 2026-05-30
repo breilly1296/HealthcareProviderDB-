@@ -44,12 +44,10 @@ interface InsuranceListProps {
   locations?: ProviderLocation[];
 }
 
-// Sample data for demo
-const samplePlans: InsurancePlan[] = [
-  { id: '1', name: 'Blue Cross Blue Shield PPO', status: 'accepted', confidence: 92 },
-  { id: '2', name: 'Aetna HMO Plus', status: 'accepted', confidence: 88 },
-  { id: '3', name: 'UnitedHealthcare Choice', status: 'unknown', confidence: 45 },
-];
+// NOTE: demo/sample plans intentionally removed. InsuranceList must never
+// fabricate acceptance data — a wrong "accepted" can cost a patient a surprise
+// out-of-network bill. When `plans` is empty the component renders an explicit
+// "no data yet" empty state instead of inventing carriers.
 
 // Known carrier families for grouping
 const CARRIER_PATTERNS: { pattern: RegExp; family: string; displayName: string }[] = [
@@ -612,7 +610,7 @@ function formatLocationLabel(loc: ProviderLocation): string {
 // ============================================================================
 
 export function InsuranceList({
-  plans = samplePlans,
+  plans = [],
   npi,
   providerName = 'This provider',
   lastVerifiedAt,
@@ -753,6 +751,29 @@ export function InsuranceList({
     breakdownParts.length > 0
       ? `${filteredTotal} ${planLabel} (${breakdownParts.join(', ')})`
       : `${filteredTotal} ${planLabel}`;
+
+  // No insurance data at all: render an honest empty state rather than
+  // fabricated sample plans. Most base-NPPES providers have no acceptance
+  // data, so this is the common case — never imply a plan is accepted. (CONS-3)
+  if (plans.length === 0) {
+    return (
+      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-stone-200 dark:border-gray-700 p-4 sm:p-6">
+        <div className="mb-4">
+          <h2 className="text-lg font-semibold text-stone-800 dark:text-white">Insurance Acceptance</h2>
+        </div>
+        <div className="flex flex-col items-center text-center py-8 px-4">
+          <HelpCircle className="w-10 h-10 text-stone-300 dark:text-gray-600 mb-3" aria-hidden="true" />
+          <p className="text-sm font-medium text-stone-700 dark:text-gray-200">
+            No insurance acceptance data yet
+          </p>
+          <p className="text-sm text-stone-500 dark:text-gray-400 mt-1 max-w-sm">
+            We don&apos;t have verified insurance information for {providerName}.
+            Call the office to confirm which plans they accept before your visit.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-stone-200 dark:border-gray-700 p-4 sm:p-6">

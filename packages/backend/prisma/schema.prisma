@@ -37,7 +37,13 @@ model Provider {
   profileUrlVerifiedAt    DateTime?                @map("profile_url_verified_at") @db.Timestamptz(6)
   confidenceScore         Float?                   @map("confidence_score")
   verificationCount       Int?                     @default(0) @map("verification_count")
+  // Explicit, indexed active/deactivated status. Replaces deriving status from
+  // the truthy VarChar deactivation_date (which also held a 'deactivated'
+  // sentinel and ignored reactivation). Maintained from NPPES basic.status by
+  // the enrichment sync; consumer queries filter on it. (SCHEMA-2 / SCHEMA-9)
+  npiStatus               String                   @default("ACTIVE") @map("npi_status") @db.VarChar(20)
   dataQualityAudits       DataQualityAudit[]
+  factProvenance          ProviderFactProvenance[]
   practiceLocations       PracticeLocation[]
   providerCmsDetails      ProviderCmsDetails?
   providerHospitals       ProviderHospital[]
@@ -55,6 +61,7 @@ model Provider {
   @@index([lastName, firstName], map: "idx_provider_name")
   @@index([primarySpecialty], map: "idx_providers_specialty")
   @@index([primaryTaxonomyCode], map: "idx_providers_taxonomy")
+  @@index([npiStatus], map: "idx_providers_npi_status")
   @@map("providers")
 }
 
@@ -343,6 +350,10 @@ model ImportConflict {
   id             Int       @id @default(autoincrement())
   npi            String    @db.VarChar(10)
   tableName      String    @map("table_name") @db.VarChar(50)
+  // PK of the specific conflicting row (e.g. practice_locations.id) so the
+  // resolver can apply an accepted value to the exact row, and so re-runs
+  // dedup instead of accumulating. (ENR-2)
+  recordId       Int?      @map("record_id")
   fieldName      String    @map("field_name") @db.VarChar(50)
   currentValue   String?   @map("current_value")
   incomingValue  String?   @map("incoming_value")
@@ -352,9 +363,40 @@ model ImportConflict {
   resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(6)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  @@unique([npi, tableName, fieldName, recordId], map: "uq_import_conflicts")
   @@index([npi], map: "idx_conflicts_npi")
   @@index([resolution], map: "idx_conflicts_resolution")
   @@map("import_conflicts")
+}
+
+/// Per-fact provenance & freshness (SCHEMA-1 / CONF-3). One row per observation
+/// of a fact (address, phone, specialty, status, ...) from a given source, each
+/// with its own "confirmed on" date and optional hard expiry.
+/// factProvenanceService resolves the effective value + freshness from these.
+/// The unique key spans nullable columns (Postgres treats NULLs as distinct),
+/// so the service upserts via find-then-write rather than relying on the
+/// constraint alone.
+model ProviderFactProvenance {
+  id          Int       @id @default(autoincrement())
+  npi         String    @db.VarChar(10)
+  locationId  Int?      @map("location_id")
+  factType    String    @map("fact_type") @db.VarChar(20)
+  factKey     String?   @map("fact_key") @db.VarChar(50)
+  value       String?   @db.VarChar(500)
+  sourceType  String    @map("source_type") @db.VarChar(30)
+  observedAt  DateTime  @map("observed_at") @db.Timestamptz(6)
+  confirmedAt DateTime  @map("confirmed_at") @db.Timestamptz(6)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
+  evidenceUrl String?   @map("evidence_url") @db.VarChar(500)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  provider    Provider  @relation(fields: [npi], references: [npi], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([npi, locationId, factType, factKey, sourceType], map: "uq_fact_provenance")
+  @@index([npi], map: "idx_fact_prov_npi")
+  @@index([npi, factType], map: "idx_fact_prov_npi_fact")
+  @@index([expiresAt], map: "idx_fact_prov_expires")
+  @@map("provider_fact_provenance")
 }
 
 model User {

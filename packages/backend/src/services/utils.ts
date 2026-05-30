@@ -73,6 +73,61 @@ export function buildCityFilter(
 }
 
 /**
+ * Normalize a raw NPPES city string for display and de-duplication.
+ *
+ * NPPES city values are dirty: trailing state codes ("Brooklyn, NY", "Birmingham,al"),
+ * trailing punctuation ("Birmingham,"), appended ZIPs ("Staten Island 10301"),
+ * inconsistent casing ("NEW YORK") and stray whitespace. Left raw, each variant
+ * becomes a separate city-dropdown entry and fragments search results (a patient
+ * picking one spelling misses providers stored under another). This collapses the
+ * common variants to a single title-cased value. (DATA-02 / ING-5)
+ *
+ * NOTE: this intentionally does NOT do neighborhood→borough mapping (e.g.
+ * "Harlem" → "New York"); that requires the state-specific dictionaries in
+ * scripts/normalize-city-names.ts, which rewrites the stored data.
+ */
+export function normalizeCityName(raw: string): string {
+  if (!raw) return '';
+  let s = raw.trim();
+  // Strip a trailing ZIP (with optional +4), possibly comma/space separated.
+  s = s.replace(/[\s,]+\d{5}(?:-\d{4})?$/, '');
+  // Strip a trailing spelled-out state name after a comma.
+  s = s.replace(
+    /,\s*(?:new york|california|illinois|texas|arizona|pennsylvania|new jersey)\s*$/i,
+    ''
+  );
+  // Strip a trailing 2-letter state code after a comma ("Brooklyn, NY", ",al").
+  s = s.replace(/,\s*[A-Za-z]{2}\.?\s*$/, '');
+  // Collapse internal whitespace and drop any leftover trailing comma/space.
+  s = s.replace(/\s+/g, ' ').replace(/[,\s]+$/, '').trim();
+  // Title-case each word.
+  return s
+    .toLowerCase()
+    .split(' ')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+/**
+ * Derive active/deactivated status from the legacy NPPES date columns.
+ *
+ * Used to backfill/repair the npi_status column and as a defensive fallback for
+ * any row whose npi_status is somehow unset. A non-empty reactivation_date
+ * always post-dates the deactivation, so it means the NPI is ACTIVE again —
+ * this honours reactivation without comparing the inconsistently-formatted
+ * VarChar date strings. (SCHEMA-2)
+ */
+export function deriveNpiStatus(
+  deactivationDate?: string | null,
+  reactivationDate?: string | null
+): 'ACTIVE' | 'DEACTIVATED' {
+  const deactivated = !!deactivationDate && deactivationDate.trim() !== '';
+  const reactivated = !!reactivationDate && reactivationDate.trim() !== '';
+  return deactivated && !reactivated ? 'DEACTIVATED' : 'ACTIVE';
+}
+
+/**
  * Map entity type from API value (INDIVIDUAL/ORGANIZATION) to DB value ('1'/'2')
  */
 export function mapEntityTypeToDb(entityType: string): string {

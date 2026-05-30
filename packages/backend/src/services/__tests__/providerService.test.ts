@@ -76,6 +76,29 @@ describe('providerService', () => {
       );
     });
 
+    // Deactivated providers are excluded by default via the npi_status filter
+    it('excludes deactivated providers by default (npiStatus ACTIVE filter)', async () => {
+      (mockPrisma.provider.findMany as jest.Mock).mockResolvedValue([]);
+      (mockPrisma.provider.count as jest.Mock).mockResolvedValue(0);
+
+      await searchProviders({ page: 1, limit: 20 });
+
+      const findArgs = (mockPrisma.provider.findMany as jest.Mock).mock.calls[0][0];
+      expect(findArgs.where.AND).toEqual(
+        expect.arrayContaining([{ npiStatus: 'ACTIVE' }]),
+      );
+    });
+
+    it('includes deactivated providers when includeInactive is set', async () => {
+      (mockPrisma.provider.findMany as jest.Mock).mockResolvedValue([]);
+      (mockPrisma.provider.count as jest.Mock).mockResolvedValue(0);
+
+      await searchProviders({ page: 1, limit: 20, includeInactive: true });
+
+      const findArgs = (mockPrisma.provider.findMany as jest.Mock).mock.calls[0][0];
+      expect(JSON.stringify(findArgs.where)).not.toContain('npiStatus');
+    });
+
     // Test 2: Filters by state through practiceLocations relation
     it('filters by state through practiceLocations relation', async () => {
       (mockPrisma.provider.findMany as jest.Mock).mockResolvedValue([]);

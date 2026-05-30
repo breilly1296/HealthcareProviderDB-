@@ -424,9 +424,18 @@ function generateScoreExplanation(
  * Research-based: < 3 verifications = LOW confidence
  */
 export function getConfidenceLevel(score: number, verificationCount: number): string {
-  // Research shows 3 verifications achieve expert-level accuracy
-  // Force LOW confidence if below threshold, regardless of score
-  if (verificationCount < MIN_VERIFICATIONS_FOR_HIGH_CONFIDENCE && verificationCount > 0) {
+  // No patient has verified this record. A high seeded/registry/scrape score
+  // must never read as HIGH/VERY_HIGH when zero humans have confirmed it — the
+  // 0-verification case is the one most deserving of a cautious label. Cap to
+  // LOW so unverified data can't masquerade as community-validated. (CONF-9)
+  if (verificationCount === 0) {
+    if (score >= 26) return 'LOW';
+    return 'VERY_LOW';
+  }
+
+  // Research shows 3 verifications achieve expert-level accuracy.
+  // With 1-2 verifications, allow MEDIUM at best regardless of score.
+  if (verificationCount < MIN_VERIFICATIONS_FOR_HIGH_CONFIDENCE) {
     // Only allow MEDIUM at best with < 3 verifications
     if (score >= 51) return 'MEDIUM';
     if (score >= 26) return 'LOW';

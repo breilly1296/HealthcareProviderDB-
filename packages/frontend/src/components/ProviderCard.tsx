@@ -222,8 +222,13 @@ function ProviderCardComponent({
   );
 
   // Confidence display
+  const verificationCount = provider.verificationCount ?? 0;
   const hasConfidence = showConfidence && confidenceScore !== null && confidenceScore > 0;
-  const isVerified = (confidenceScore ?? 0) >= 70;
+  // "Verified" (green border + check) must mean a real patient confirmed this
+  // provider's data — not just a high registry/scrape-derived score. Gating on
+  // verificationCount keeps an unverified hospital-scrape (which can score 70)
+  // from masquerading as community-verified. (CONS-1 / CONS-6)
+  const isVerified = verificationCount > 0 && (confidenceScore ?? 0) >= 70;
   const confidenceColors = hasConfidence && confidenceScore !== null ? getConfidenceColor(confidenceScore) : null;
 
   // Get top accepted plans for preview (already filtered by backend, but double-check)
@@ -308,6 +313,15 @@ function ProviderCardComponent({
 
             {/* Specialty */}
             <p className="text-[#137fec] font-medium text-sm mb-2">{specialty}</p>
+
+            {/* Deactivated/retired NPI badge. Search excludes these by default,
+                so this only appears on an explicit include-inactive listing —
+                but when shown it must be unmistakable. (CONS-2) */}
+            {provider.npiStatus === 'DEACTIVATED' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 mb-2 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700/50 rounded">
+                No longer active in NPI registry
+              </span>
+            )}
 
             {/* Address and Phone */}
             <div className="space-y-1 text-sm text-stone-600 dark:text-gray-300">

@@ -14,12 +14,23 @@ export interface DecayRecalculationOptions {
   dryRun?: boolean;
   limit?: number;
   batchSize?: number;
+  /**
+   * Minimum verification count a row must have to be re-scored. Defaults to 0
+   * so EVERY acceptance is aged, including the seeded/imported rows that have
+   * no crowd verification — which are the bulk of the launch dataset and the
+   * ones most likely to be showing a stale, never-decayed score. (CONF-2 / OPS-7)
+   */
+  minVerifications?: number;
   onProgress?: (processed: number, updated: number) => void;
 }
 
 /**
- * Recalculate confidence scores for all ProviderPlanAcceptance records
- * that have at least 1 verification.
+ * Recalculate confidence scores for ProviderPlanAcceptance records.
+ *
+ * By default this processes ALL acceptances (minVerifications = 0), not only
+ * those with crowd verifications. Seeded/imported rows decay on recency alone,
+ * so a months-old "ACCEPTED" no longer keeps the confidence it was imported
+ * with. Pass minVerifications > 0 to restrict to crowd-verified rows.
  *
  * This applies time-based decay proactively so search results show
  * accurate scores, rather than only decaying on read (provider page view).
@@ -37,8 +48,13 @@ export async function recalculateAllConfidenceScores(
     dryRun = false,
     limit,
     batchSize = 100,
+    minVerifications = 0,
     onProgress,
   } = options;
+
+  // No filter by default: age every acceptance, not just crowd-verified ones.
+  const where =
+    minVerifications > 0 ? { verificationCount: { gte: minVerifications } } : {};
 
   const startTime = Date.now();
   const stats: DecayRecalculationStats = {
@@ -51,7 +67,7 @@ export async function recalculateAllConfidenceScores(
 
   // Count total records to process
   const totalCount = await prisma.providerPlanAcceptance.count({
-    where: { verificationCount: { gte: 1 } },
+    where,
   });
 
   const effectiveLimit = limit ? Math.min(limit, totalCount) : totalCount;
@@ -68,7 +84,7 @@ export async function recalculateAllConfidenceScores(
 
     // Fetch a batch of acceptance records with provider specialty
     const batch = await prisma.providerPlanAcceptance.findMany({
-      where: { verificationCount: { gte: 1 } },
+      where,
       orderBy: { id: 'asc' },
       take,
       ...(cursor !== undefined ? { skip: 1, cursor: { id: cursor } } : {}),

@@ -250,11 +250,9 @@ router.get(
         taxonomyCode: p.primaryTaxonomyCode,
         taxonomyDescription: p.specialty,
         specialtyCategory: p.specialtyCategory,
-        // Schema's deactivationDate is VarChar(10); a non-empty string means
-        // the provider is currently deactivated. (Doesn't model the rare
-        // deactivate-then-reactivate case — same simplification used
-        // elsewhere; the routes/providers.ts transform behaves the same way.)
-        npiStatus: p.deactivationDate ? 'INACTIVE' : 'ACTIVE',
+        // Use the explicit npi_status column (honours reactivation). This
+        // surface labels deactivated providers 'INACTIVE'. (SCHEMA-9)
+        npiStatus: p.npiStatus === 'DEACTIVATED' ? 'INACTIVE' : 'ACTIVE',
         displayName: p.displayName,
         confidenceScore: p.confidenceScore,
         lastVerified: p.lastVerified,

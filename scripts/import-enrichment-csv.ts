@@ -303,9 +303,13 @@ async function processProvider(
 
         if (existingAcceptance.rows.length === 0) {
           if (applyMode) {
+            // Enrichment-CSV acceptance is unverified scrape data, not a patient
+            // confirmation. Seed verification_count 0 so it cannot fake crowd
+            // consensus and so getConfidenceLevel caps it below "high" until a
+            // real patient verifies it. (ING-8 / INS-3)
             await client.query(
               `INSERT INTO provider_plan_acceptance (npi, plan_id, acceptance_status, confidence_score, last_verified, verification_count)
-               VALUES ($1, $2, 'ACCEPTED', $3, NOW(), 1)`,
+               VALUES ($1, $2, 'ACCEPTED', $3, NOW(), 0)`,
               [npi, planId, ENRICHMENT_CSV_CONFIDENCE]
             );
           }

@@ -228,8 +228,8 @@ gcloud scheduler jobs run cleanup-sync-logs \
   --project=$PROJECT_ID \
   --location=us-central1
 
-# Run location enrichment
-gcloud scheduler jobs run location-enrichment \
+# Run confidence-score decay recalculation
+gcloud scheduler jobs run recalculate-confidence \
   --project=$PROJECT_ID \
   --location=us-central1
 ```
@@ -254,23 +254,24 @@ curl -H "X-Admin-Secret: $ADMIN_SECRET" \
   "$API_BASE_URL/api/v1/admin/expiration-stats" | jq
 ```
 
-### Location Enrichment
+### Recalculate Confidence Scores (decay)
 
 ```bash
-# Dry run
+# Dry run — reports how many scores WOULD change, writes nothing
 curl -X POST \
   -H "X-Admin-Secret: $ADMIN_SECRET" \
-  "$API_BASE_URL/api/v1/admin/locations/enrich?dryRun=true" | jq
+  "$API_BASE_URL/api/v1/admin/recalculate-confidence?dryRun=true" | jq
 
-# Apply enrichment
+# Apply — ages every provider-plan confidence score (also runs on a schedule
+# via the recalculate-confidence Cloud Scheduler job)
 curl -X POST \
   -H "X-Admin-Secret: $ADMIN_SECRET" \
-  "$API_BASE_URL/api/v1/admin/locations/enrich" | jq
-
-# View enrichment stats
-curl -H "X-Admin-Secret: $ADMIN_SECRET" \
-  "$API_BASE_URL/api/v1/admin/locations/enrichment-stats" | jq
+  "$API_BASE_URL/api/v1/admin/recalculate-confidence" | jq
 ```
+
+> NOTE: There is no `/api/v1/admin/locations/enrich` endpoint. The former
+> "location-enrichment" scheduler job that pointed at it has been removed (OPS-4).
+> If location-name enrichment is reintroduced, implement the endpoint first.
 
 ### Database Connections
 
