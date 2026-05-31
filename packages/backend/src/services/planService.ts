@@ -323,9 +323,9 @@ export async function getProvidersForPlan(
             primaryTaxonomyCode: true,
             specialtyCategory: true,
             credential: true,
-            // VarChar(10) string per schema; non-empty = currently deactivated
-            // (route layer derives npiStatus from this).
-            deactivationDate: true,
+            // Explicit status column; the route layer maps it to npiStatus.
+            // Honours reactivation, unlike the old truthy deactivation_date. (SCHEMA-9)
+            npiStatus: true,
             practiceLocations: {
               where: { addressType: 'practice' },
               take: 1,
@@ -377,7 +377,7 @@ export async function getProvidersForPlan(
         specialty: prov.primarySpecialty,
         primaryTaxonomyCode: prov.primaryTaxonomyCode,
         specialtyCategory: prov.specialtyCategory,
-        deactivationDate: prov.deactivationDate,
+        npiStatus: prov.npiStatus,
         addressLine1: addrSource?.addressLine1 ?? null,
         addressLine2: addrSource?.addressLine2 ?? null,
         city: addrSource?.city ?? null,

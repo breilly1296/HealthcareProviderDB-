@@ -140,9 +140,13 @@ async function main() {
 
             // Check if deactivated
             if (nppes.basic.status === 'D') {
+              // Authoritative status comes from NPPES basic.status. Record the
+              // real deactivation date (or NULL) — never the old 'deactivated'
+              // string sentinel — and set npi_status, which the consumer query
+              // and display layer now read. (SCHEMA-2 / SCHEMA-9)
               await client.query(
-                `UPDATE providers SET deactivation_date = $1, nppes_last_synced = NOW() WHERE npi = $2`,
-                [nppes.basic.deactivation_date || 'deactivated', row.npi]
+                `UPDATE providers SET npi_status = 'DEACTIVATED', deactivation_date = $1, nppes_last_synced = NOW() WHERE npi = $2`,
+                [nppes.basic.deactivation_date || null, row.npi]
               );
               deactivated++;
             } else {
@@ -153,6 +157,7 @@ async function main() {
                  SET credential = COALESCE($1, credential),
                      primary_taxonomy_code = COALESCE($2, primary_taxonomy_code),
                      primary_specialty = COALESCE($3, primary_specialty),
+                     npi_status = 'ACTIVE',
                      nppes_last_synced = NOW()
                  WHERE npi = $4`,
                 [
@@ -218,10 +223,20 @@ async function main() {
                   }
 
                   for (const c of conflicts) {
+                    // Dedup on (npi, table_name, field_name, record_id): a re-run
+                    // refreshes the existing pending conflict instead of piling up
+                    // duplicates, and record_id ties it to the exact location so
+                    // the resolver can apply an accepted value to that row. (ENR-2)
                     await client.query(
-                      `INSERT INTO import_conflicts (npi, table_name, field_name, current_value, incoming_value, current_source, incoming_source)
-                       VALUES ($1, 'practice_locations', $2, $3, $4, 'enrichment', 'nppes')`,
-                      [row.npi, c.field, c.current, c.incoming]
+                      `INSERT INTO import_conflicts (npi, table_name, record_id, field_name, current_value, incoming_value, current_source, incoming_source)
+                       VALUES ($1, 'practice_locations', $2, $3, $4, $5, 'enrichment', 'nppes')
+                       ON CONFLICT (npi, table_name, field_name, record_id)
+                       DO UPDATE SET current_value = EXCLUDED.current_value,
+                                     incoming_value = EXCLUDED.incoming_value,
+                                     created_at = NOW(),
+                                     resolution = 'pending',
+                                     resolved_at = NULL`,
+                      [row.npi, loc.id, c.field, c.current, c.incoming]
                     );
                     conflictsLogged++;
                   }

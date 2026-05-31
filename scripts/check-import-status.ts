@@ -13,11 +13,12 @@ async function checkStatus() {
   });
 
   try {
+    // City/state live on practice_locations now; count distinct providers that
+    // have at least one NY practice location. (ING-4)
     const result = await pool.query(`
-      SELECT state, COUNT(*) as count
-      FROM providers
+      SELECT COUNT(DISTINCT npi) as count
+      FROM practice_locations
       WHERE state = 'NY'
-      GROUP BY state
     `);
 
     console.log('\n📊 Import Status:');

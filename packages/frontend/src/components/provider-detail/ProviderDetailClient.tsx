@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, AlertTriangle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { providerKeys } from '@/hooks/useProviderSearch';
 import api from '@/lib/api';
@@ -176,6 +176,33 @@ export default function ProviderDetailClient({ npi, initialProvider }: ProviderD
         {/* Provider Content */}
         {!loading && !error && typedProvider && (
           <div className="space-y-6">
+            {/* Deactivated/retired NPI warning. Deactivated providers are
+                filtered out of search, but a profile can still be reached by a
+                direct link, so the patient must be warned before they rely on
+                stale contact info or try to book. (CONS-2) */}
+            {typedProvider.npiStatus === 'DEACTIVATED' && (
+              <div
+                role="alert"
+                className="flex items-start gap-3 rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-900/20 p-4"
+              >
+                <AlertTriangle
+                  className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                    This provider is no longer active in the NPI registry
+                  </p>
+                  <p className="text-sm text-amber-800 dark:text-amber-300/90 mt-1">
+                    Their National Provider Identifier has been deactivated — often
+                    because they retired, moved, or are no longer practicing. The
+                    information below may be out of date; confirm directly before
+                    relying on it.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Hero Card */}
             <ProviderHeroCard
               provider={typedProvider}

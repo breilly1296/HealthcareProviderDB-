@@ -2,10 +2,17 @@
 #
 # Setup Cloud Scheduler Jobs for VerifyMyProvider
 #
+# ⚠️  DEPRECATED — do not use for new setups. (OPS-2 / OPS-4)
+# The canonical scheduler script is:  infra/scheduler/cloud-scheduler-jobs.sh
+# It is idempotent, supports --dry-run, redacts the admin secret, and defines
+# the FULL job set including the confidence-decay job (recalculate-confidence)
+# that THIS script never scheduled. Running both creates duplicate/conflicting
+# jobs. Kept only for reference. The former location-enrichment job (which
+# POSTed to a non-existent endpoint and 404'd forever) has been removed below.
+#
 # This script creates scheduled jobs for:
 #   - Expired verification cleanup (hourly)
 #   - Sync log cleanup (daily)
-#   - Cache warmup (optional)
 #
 # Usage:
 #   export PROJECT_ID=your-project-id
@@ -55,6 +62,10 @@ echo ""
 info "Project: $PROJECT_ID"
 info "API URL: $API_BASE_URL"
 info "Location: $LOCATION"
+echo ""
+
+warn "DEPRECATED script. Prefer infra/scheduler/cloud-scheduler-jobs.sh —"
+warn "it also schedules the confidence-decay job, which this script does not."
 echo ""
 
 # Enable Cloud Scheduler API if not already enabled
@@ -126,36 +137,14 @@ else
 fi
 
 # ============================================
-# 3. Location Enrichment (Weekly on Sunday)
+# (Removed) Location Enrichment job
 # ============================================
-info "Creating/updating location-enrichment job..."
-
-JOB_NAME="location-enrichment"
-if gcloud scheduler jobs describe "$JOB_NAME" \
-    --project="$PROJECT_ID" \
-    --location="$LOCATION" \
-    &>/dev/null; then
-    warn "Job '$JOB_NAME' already exists, updating..."
-    gcloud scheduler jobs update http "$JOB_NAME" \
-        --project="$PROJECT_ID" \
-        --location="$LOCATION" \
-        --schedule="0 4 * * 0" \
-        --uri="${API_BASE_URL}/api/v1/admin/locations/enrich" \
-        --http-method=POST \
-        --headers="X-Admin-Secret=${ADMIN_SECRET}" \
-        --description="Weekly location name enrichment from provider organization names"
-    success "Updated $JOB_NAME"
-else
-    gcloud scheduler jobs create http "$JOB_NAME" \
-        --project="$PROJECT_ID" \
-        --location="$LOCATION" \
-        --schedule="0 4 * * 0" \
-        --uri="${API_BASE_URL}/api/v1/admin/locations/enrich" \
-        --http-method=POST \
-        --headers="X-Admin-Secret=${ADMIN_SECRET}" \
-        --description="Weekly location name enrichment from provider organization names"
-    success "Created $JOB_NAME"
-fi
+# The former "location-enrichment" job POSTed to /api/v1/admin/locations/enrich,
+# an endpoint that does not exist in the backend (see admin.ts) — every run
+# 404'd while still appearing healthy in the job list, giving a false sense that
+# location enrichment was running. It has been removed. If location-name
+# enrichment is reintroduced, implement the endpoint first, then add the job to
+# the canonical infra/scheduler/cloud-scheduler-jobs.sh. (OPS-4)
 
 # ============================================
 # Summary
@@ -179,7 +168,6 @@ echo ""
 echo "Job Schedule Summary:"
 echo "  - cleanup-expired-verifications: Every hour (0 * * * *)"
 echo "  - cleanup-sync-logs: Daily at 3 AM (0 3 * * *)"
-echo "  - location-enrichment: Weekly Sunday at 4 AM (0 4 * * 0)"
 echo ""
 echo "Commands to manage jobs:"
 echo ""

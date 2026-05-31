@@ -29,10 +29,11 @@ async function main() {
   console.log('Generating cities.json...\n');
 
   try {
-    // Get all unique state/city combinations
+    // Get all unique state/city combinations. City/state live on
+    // practice_locations (moved off providers in the 2026-01-14 split). (ING-4)
     const result = await pool.query(`
       SELECT DISTINCT state, city
-      FROM providers
+      FROM practice_locations
       WHERE city IS NOT NULL
         AND city != ''
       ORDER BY state, city

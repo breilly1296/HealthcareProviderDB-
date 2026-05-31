@@ -15,7 +15,7 @@ import { getColocatedNpis } from '../services/locationService';
 import { getProvidersForMap } from '../services/mapService';
 import { getLocationHealthSystem } from '../services/locationEnrichment';
 import { enrichAcceptanceWithConfidence } from '../services/confidenceService';
-import { mapEntityTypeToApi } from '../services/utils';
+import { mapEntityTypeToApi, deriveNpiStatus } from '../services/utils';
 import prisma from '../lib/prisma';
 import { paginationSchema, npiParamSchema, nearbyQuerySchema } from '../schemas/commonSchemas';
 import { buildPaginationMeta, sendSuccess } from '../utils/responseHelpers';
@@ -145,11 +145,30 @@ function transformProvider(
     primarySpecialty?: string | null;
     specialtyCategory?: string | null;
     deactivationDate?: string | null;
+    reactivationDate?: string | null;
+    npiStatus?: string | null;
     enumerationDate?: string | null;
     nppes_last_synced?: Date | null;
   };
 
   const loc = getPrimaryLocation(provider.practiceLocations, options);
+
+  // Card-level confidence/freshness signal (CONS-1). Search previously emitted
+  // no top-level confidence, so every result rendered raw NPPES with no signal
+  // of how trustworthy it is. Derive a headline score from the provider's best
+  // (highest-confidence) plan acceptance, and expose the patient-verification
+  // count separately so the UI can reserve its "verified" treatment for data a
+  // real patient confirmed — not a registry/scrape-derived score.
+  const acceptances = provider.providerPlanAcceptances || [];
+  const bestAcceptance = acceptances.reduce<(typeof acceptances)[number] | null>(
+    (best, a) => (best === null || a.confidenceScore > best.confidenceScore ? a : best),
+    null,
+  );
+  const cardConfidenceScore = bestAcceptance ? bestAcceptance.confidenceScore : null;
+  const patientVerificationCount = acceptances.reduce(
+    (sum, a) => sum + (a.verificationCount || 0),
+    0,
+  );
 
   return {
     id: provider.npi,
@@ -175,8 +194,9 @@ function transformProvider(
     taxonomyCode: provider.primaryTaxonomyCode,
     taxonomyDescription: provider.primarySpecialty,
     specialtyCategory: provider.specialtyCategory || null,
-    // Status
-    npiStatus: provider.deactivationDate ? 'DEACTIVATED' : 'ACTIVE',
+    // Status — prefer the explicit npi_status column; fall back to deriving from
+    // the legacy date columns for any row not yet backfilled. (SCHEMA-9)
+    npiStatus: provider.npiStatus ?? deriveNpiStatus(provider.deactivationDate, provider.reactivationDate),
     displayName: getProviderDisplayName(provider),
     // Enrichment data from new tables
     cmsDetails: provider.providerCmsDetails || null,
@@ -187,6 +207,10 @@ function transformProvider(
     locations: provider.practiceLocations || [],
     locationCount: provider.practiceLocations?.length ?? 0,
     nppesLastSynced: provider.nppes_last_synced || null,
+    // Top-level trust signal for search cards (CONS-1): headline confidence +
+    // how many patients have actually verified this provider's data.
+    confidenceScore: cardConfidenceScore,
+    verificationCount: patientVerificationCount,
     // Plan acceptances with location data
     planAcceptances: (provider.providerPlanAcceptances || []).map(pa => ({
       id: pa.id,

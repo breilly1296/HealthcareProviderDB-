@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # infra/scheduler/cloud-scheduler-jobs.sh
 #
+# ✅ CANONICAL Cloud Scheduler setup script. Use THIS one.
+# (scripts/setup-cloud-scheduler.sh and packages/backend/scripts/
+# setup-scheduled-jobs.sh are deprecated — they drift on job names/cadence and
+# the latter shipped a job pointing at a non-existent endpoint. See OPS-2/OPS-4.)
+#
 # Creates (or updates) Cloud Scheduler jobs that drive the backend's admin
-# cleanup + retention endpoints. Idempotent: each job is create-if-absent,
-# update-in-place otherwise. Follows the pattern of
-# infra/alerts/cloud-monitoring-alerts.sh.
+# cleanup + retention endpoints, AND the recalculate-confidence decay pass.
+# Idempotent: each job is create-if-absent, update-in-place otherwise. Follows
+# the pattern of infra/alerts/cloud-monitoring-alerts.sh.
 #
 # Prerequisites:
 #   - gcloud CLI authenticated (gcloud auth login)
@@ -239,6 +244,17 @@ create_or_update_job \
   "60" \
   "1" \
   "Weekly cleanup of admin_actions audit table (default 90-day retention)"
+
+# 7. resolve-conflicts — drain the import_conflicts queue: accept fresh NPPES
+#    values over stale enrichment, confirm fresh authoritative values, leave
+#    ambiguous cases pending. Weekly, staggered after the confidence-decay run.
+create_or_update_job \
+  "resolve-conflicts" \
+  "0 6 * * 0" \
+  "/api/v1/admin/resolve-conflicts" \
+  "300" \
+  "1" \
+  "Weekly resolution of pending import_conflicts (Sundays)"
 
 echo
 echo "=========================================================="

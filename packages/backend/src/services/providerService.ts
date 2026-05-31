@@ -7,6 +7,7 @@ import {
   buildCityFilter,
   mapEntityTypeToDb,
   mapEntityTypeToApi,
+  normalizeCityName,
 } from './utils';
 import logger from '../utils/logger';
 
@@ -161,6 +162,11 @@ export interface ProviderSearchParams {
   name?: string;
   npi?: string;
   entityType?: 'INDIVIDUAL' | 'ORGANIZATION';
+  /**
+   * Include deactivated/retired NPIs in results. Defaults to false so the
+   * consumer surface never shows providers who are no longer practicing.
+   */
+  includeInactive?: boolean;
   page?: number;
   limit?: number;
 }
@@ -219,6 +225,16 @@ export async function searchProviders(params: ProviderSearchParams): Promise<Pro
   // Map entity type: API uses INDIVIDUAL/ORGANIZATION, DB stores '1'/'2'
   if (entityType) {
     where.entityType = mapEntityTypeToDb(entityType);
+  }
+
+  // Exclude deactivated/retired NPIs from consumer search by default. A
+  // deactivated NPI means the provider retired, died, lost their license, or
+  // left practice; showing them as findable/bookable misleads patients. Filters
+  // on the explicit, indexed npi_status (which honours reactivation) rather than
+  // a truthy deactivation_date. Admin/debug callers opt in with includeInactive.
+  // (CONS-2 / OPS-6 / SCHEMA-9)
+  if (!params.includeInactive) {
+    addAndCondition(where, { npiStatus: 'ACTIVE' });
   }
 
   // Location-based filters go through practiceLocations relation
@@ -312,20 +328,18 @@ export async function getCitiesByState(state: string): Promise<string[]> {
     },
   });
 
-  // Return unique cities, properly cased (title case)
+  // Normalize each raw NPPES city string (strip trailing state codes/ZIPs,
+  // collapse whitespace, title-case) before de-duplicating, so variants like
+  // "NEW YORK", "New York, NY" and "New York 10001" collapse to a single
+  // dropdown entry instead of fragmenting the list and splitting search
+  // results. (DATA-02 / ING-5)
   const cities = result
     .map((r) => r.city)
-    .filter((city): city is string => city !== null && city.length > 0)
-    .map((city) => {
-      // Convert to title case for display
-      return city
-        .toLowerCase()
-        .split(' ')
-        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-        .join(' ');
-    });
+    .filter((city): city is string => city !== null && city.trim().length > 0)
+    .map((city) => normalizeCityName(city))
+    .filter((city) => city.length > 0);
 
-  // Remove duplicates that might arise from case differences
+  // Remove duplicates that collapse to the same normalized value
   return [...new Set(cities)].sort();
 }
 
@@ -437,6 +451,8 @@ export interface NearbyParams {
   specialtyCategory?: string;
   name?: string;
   entityType?: 'INDIVIDUAL' | 'ORGANIZATION';
+  /** Include deactivated/retired NPIs. Defaults to false. (CONS-2 / OPS-6) */
+  includeInactive?: boolean;
   page?: number;
   limit?: number;
 }
@@ -493,7 +509,7 @@ interface NearbyRow {
   primary_specialty: string | null;
   specialty_category: string | null;
   primary_taxonomy_code: string | null;
-  deactivation_date: string | null;
+  npi_status: string;
   location_id: number;
   address_line1: string | null;
   address_line2: string | null;
@@ -564,6 +580,12 @@ export async function findNearbyProviders(params: NearbyParams): Promise<NearbyR
     const like = `%${name}%`;
     filters.push(Prisma.sql`AND (p.first_name ILIKE ${like} OR p.last_name ILIKE ${like} OR p.organization_name ILIKE ${like})`);
   }
+  // Exclude deactivated/retired NPIs from "near me" results by default, so a
+  // patient is never routed to a provider who no longer practices. Applied to
+  // both the candidates CTE and the count query via filterSql. (CONS-2 / OPS-6)
+  if (!params.includeInactive) {
+    filters.push(Prisma.sql`AND p.npi_status = 'ACTIVE'`);
+  }
   const filterSql = filters.length > 0 ? Prisma.join(filters, ' ') : Prisma.empty;
 
   // Distance expression reused by both the row query (as a CTE column)
@@ -591,7 +613,7 @@ export async function findNearbyProviders(params: NearbyParams): Promise<NearbyR
         p.primary_specialty,
         p.specialty_category,
         p.primary_taxonomy_code,
-        p.deactivation_date,
+        p.npi_status,
         pl.id AS location_id,
         pl.address_line1,
         pl.address_line2,
@@ -659,7 +681,7 @@ export async function findNearbyProviders(params: NearbyParams): Promise<NearbyR
     primarySpecialty: row.primary_specialty,
     specialtyCategory: row.specialty_category,
     taxonomyCode: row.primary_taxonomy_code,
-    npiStatus: row.deactivation_date ? 'DEACTIVATED' : 'ACTIVE',
+    npiStatus: row.npi_status === 'DEACTIVATED' ? 'DEACTIVATED' : 'ACTIVE',
     practiceLocation: {
       id: row.location_id,
       addressLine1: row.address_line1,

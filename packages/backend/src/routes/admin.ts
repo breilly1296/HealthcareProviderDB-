@@ -6,6 +6,7 @@ import { cleanupExpiredVerifications, getExpirationStats, getDisputedVerificatio
 import { detectAnomalies } from '../services/anomalyDetectionService';
 import { paginationSchema } from '../schemas/commonSchemas';
 import { recalculateAllConfidenceScores } from '../services/confidenceDecayService';
+import { resolvePendingConflicts } from '../services/conflictResolverService';
 import { getEnrichmentStats } from '../services/locationEnrichment';
 import { cleanupExpiredSessions, cleanupExpiredMagicLinkTokens } from '../services/authService';
 import { cacheClear, getCacheStats } from '../utils/cache';
@@ -858,6 +859,48 @@ router.post(
         message: dryRun
           ? `Dry run complete. ${stats.updated} of ${stats.processed} records would be updated.`
           : `Recalculation complete. ${stats.updated} of ${stats.processed} records updated.`,
+      },
+    });
+  })
+);
+
+// ============================================================================
+// Import Conflict Resolution
+// ============================================================================
+
+/**
+ * POST /api/v1/admin/resolve-conflicts
+ *
+ * Drains the pending import_conflicts queue: accepts fresh NPPES values over
+ * stale enrichment (applying them to the target practice_location), confirms
+ * fresh authoritative values as keep_current, and leaves ambiguous cases
+ * pending for manual review. Idempotent and safe to schedule. (ENR-2)
+ *
+ * Protected by X-Admin-Secret header.
+ *
+ * Query params:
+ *   - dryRun: 'true' to preview the decisions without writing (default: false)
+ *   - limit: max conflicts to process (default: all)
+ */
+router.post(
+  '/resolve-conflicts',
+  adminAuthMiddleware,
+  adminTimeout,
+  asyncHandler(async (req, res) => {
+    const { dryRun, limit } = confidenceQuerySchema.parse(req.query);
+
+    logger.info({ dryRun, limit }, 'Admin: starting import conflict resolution');
+
+    const stats = await resolvePendingConflicts({ dryRun, limit });
+
+    res.json({
+      success: true,
+      data: {
+        dryRun,
+        ...stats,
+        message: dryRun
+          ? `Dry run complete. Of ${stats.processed} pending conflicts: ${stats.acceptedIncoming} would accept incoming, ${stats.keptCurrent} keep current, ${stats.leftPending} need review.`
+          : `Resolved ${stats.acceptedIncoming + stats.keptCurrent} of ${stats.processed} conflicts (${stats.acceptedIncoming} accepted incoming, ${stats.keptCurrent} kept current, ${stats.leftPending} left pending).`,
       },
     });
   })
